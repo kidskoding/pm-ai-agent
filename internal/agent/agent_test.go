@@ -171,3 +171,38 @@ func TestRunKeepsChatHistoryClean(t *testing.T) {
 		t.Fatalf("chat turn sent %d messages, want just its own", n)
 	}
 }
+
+func TestFailedTurnRemembersToolsThatRan(t *testing.T) {
+	a, _ := newTestAgent(t, createTaskCall)
+	if _, err := a.GenerateResponse(context.Background(), "We need a login page"); err == nil {
+		t.Fatal("expected an error once the server runs out of replies")
+	}
+	if len(a.history) != 2 {
+		t.Fatalf("history has %d messages, want the prompt and a note", len(a.history))
+	}
+	note := a.history[1]
+	if note.Role != genai.RoleModel || !strings.Contains(note.Parts[0].Text, `create_task: Created task "Add login"`) {
+		t.Fatalf("note: %+v", note.Parts[0])
+	}
+}
+
+func TestOldToolOutputIsDropped(t *testing.T) {
+	long := strings.Repeat("x", maxOldOutput+1)
+	history := []*genai.Content{
+		genai.NewContentFromText("read it", genai.RoleUser),
+		genai.NewContentFromParts([]*genai.Part{
+			{FunctionResponse: &genai.FunctionResponse{Name: "read_file", Response: map[string]any{"output": long}}},
+			{FunctionResponse: &genai.FunctionResponse{Name: "scan_todos", Response: map[string]any{"output": "short"}}},
+		}, genai.RoleUser),
+	}
+	got := compact(history)
+	if out := got[1].Parts[0].FunctionResponse.Response["output"].(string); strings.Contains(out, "xxx") {
+		t.Fatal("long output was kept")
+	}
+	if got[1].Parts[1] != history[1].Parts[1] {
+		t.Fatal("short output was replaced")
+	}
+	if history[1].Parts[0].FunctionResponse.Response["output"] != long {
+		t.Fatal("compact changed the original history")
+	}
+}
