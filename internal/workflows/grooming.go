@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"strings"
 
-	"pm-agent/internal/agent"
-	"pm-agent/pkg/backlog"
-	"pm-agent/pkg/ghclient"
-	"pm-agent/pkg/git"
+	"github.com/kidskoding/pm-ai-agent/internal/agent"
+	"github.com/kidskoding/pm-ai-agent/pkg/backlog"
+	"github.com/kidskoding/pm-ai-agent/pkg/ghclient"
+	"github.com/kidskoding/pm-ai-agent/pkg/git"
 )
 
 type GroomingWorkflow struct {

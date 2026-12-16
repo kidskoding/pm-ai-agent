@@ -5,8 +5,9 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
-	"pm-agent/internal/app"
-	"pm-agent/pkg/models"
+
+	"github.com/kidskoding/pm-ai-agent/internal/app"
+	"github.com/kidskoding/pm-ai-agent/pkg/models"
 )
 
 var (
@@ -118,7 +119,7 @@ func View(m app.Model) string {
 	}
 
 	body := lipgloss.JoinHorizontal(lipgloss.Top, sidebar, content)
-	
+
 	mainView := MainContainer.Render(
 		lipgloss.JoinVertical(lipgloss.Left,
 			HeaderStyle.Width(totalWidth).Render("PM AI AGENT v0.2.0 • STRATEGIC TERMINAL"),
@@ -158,7 +159,7 @@ func renderChat(m app.Model) string {
 
 func renderBacklog(m app.Model) string {
 	var s strings.Builder
-	
+
 	s.WriteString(UserLabel.Render("󱇳 PROJECT BACKLOG") + "\n\n")
 
 	// Table Header
@@ -191,9 +192,9 @@ func renderBacklog(m app.Model) string {
 		}
 
 		row := TableRow.Width(m.Viewport.Width).Render(
-			fmt.Sprintf("%-30s | %-10s | %s", 
-				title, 
-				pStyle.Render(string(task.Priority)), 
+			fmt.Sprintf("%-30s | %-10s | %s",
+				title,
+				pStyle.Render(string(task.Priority)),
 				MessageText.Render(story)),
 		)
 		s.WriteString(row + "\n")
