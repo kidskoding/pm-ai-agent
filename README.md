@@ -10,7 +10,7 @@ Everything it makes is a plain file in the project: tasks are JSON files in `bac
 
 ## Install
 
-You need Go 1.26 or newer and git.
+You need Go 1.25 or newer and git.
 
 ```sh
 go install github.com/kidskoding/pm-ai-agent@latest
@@ -81,7 +81,7 @@ pkg/ghclient          GitHub issues
 
 ## Development
 
-The tools come from [devenv](https://devenv.sh). Run `devenv shell` to get Go, golangci-lint and alejandra, or use your own Go 1.26.
+The tools come from [devenv](https://devenv.sh). Run `devenv shell` to get Go, golangci-lint and alejandra, or use your own Go 1.25 or newer.
 
 ```sh
 go run .
