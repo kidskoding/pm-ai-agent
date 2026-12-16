@@ -1,6 +1,6 @@
 module github.com/kidskoding/pm-ai-agent
 
-go 1.26.2
+go 1.25.0
 
 require (
 	github.com/charmbracelet/bubbles v1.0.0
