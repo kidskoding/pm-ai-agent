@@ -28,7 +28,7 @@ func NewStakeholderWorkflow(a Runner, gh *ghclient.Client, root string) *Stakeho
 
 func (w *StakeholderWorkflow) Run(ctx context.Context) error {
 	now := w.Now()
-	commits, err := git.Since(now.AddDate(0, 0, -7))
+	commits, err := git.Since(w.Root, now.AddDate(0, 0, -7))
 	if err != nil {
 		return fmt.Errorf("read git log: %w", err)
 	}

@@ -25,7 +25,7 @@ func NewStandupWorkflow(a Runner, gh *ghclient.Client, root string) *StandupWork
 
 func (w *StandupWorkflow) Run(ctx context.Context) error {
 	now := w.Now()
-	commits, err := git.Since(now.Add(-24 * time.Hour))
+	commits, err := git.Since(w.Root, now.Add(-24*time.Hour))
 	if err != nil {
 		return fmt.Errorf("read git log: %w", err)
 	}

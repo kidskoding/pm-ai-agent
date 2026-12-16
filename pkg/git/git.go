@@ -22,21 +22,21 @@ type Commit struct {
 	Message string
 }
 
-// ReadLog returns the last n commits from the current git repo.
-func ReadLog(n int) ([]Commit, error) {
-	return readLog(fmt.Sprintf("-n%d", n))
+// ReadLog returns the last n commits of the repository at root.
+func ReadLog(root string, n int) ([]Commit, error) {
+	return readLog(root, fmt.Sprintf("-n%d", n))
 }
 
 // Since returns the commits made after t, newest first.
-func Since(t time.Time) ([]Commit, error) {
-	return readLog("--since=" + t.Format(time.RFC3339))
+func Since(root string, t time.Time) ([]Commit, error) {
+	return readLog(root, "--since="+t.Format(time.RFC3339))
 }
 
 // fieldSep can't appear in names or subjects, unlike "|".
 const fieldSep = "\x1f"
 
-func readLog(args ...string) ([]Commit, error) {
-	args = append([]string{"log", "--format=%H" + fieldSep + "%an" + fieldSep + "%ct" + fieldSep + "%s"}, args...)
+func readLog(root string, args ...string) ([]Commit, error) {
+	args = append([]string{"-C", root, "log", "--format=%H" + fieldSep + "%an" + fieldSep + "%ct" + fieldSep + "%s"}, args...)
 	out, err := exec.Command("git", args...).Output()
 	if err != nil {
 		return nil, gitError(err)
@@ -74,12 +74,26 @@ func gitError(err error) error {
 }
 
 // LatestHash returns the SHA of HEAD.
-func LatestHash() (string, error) {
-	out, err := exec.Command("git", "rev-parse", "HEAD").Output()
+func LatestHash(root string) (string, error) {
+	out, err := exec.Command("git", "-C", root, "rev-parse", "HEAD").Output()
 	if err != nil {
 		return "", gitError(err)
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// IsAncestor reports whether commit a is an ancestor of commit b, which is
+// how a new commit differs from a checkout or a reset.
+func IsAncestor(root, a, b string) (bool, error) {
+	_, err := exec.Command("git", "-C", root, "merge-base", "--is-ancestor", a, b).Output()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return false, nil
+	}
+	if err != nil {
+		return false, gitError(err)
+	}
+	return true, nil
 }
 
 // Files lists the project's files relative to root. In a git repo it's
@@ -133,6 +147,7 @@ var scannedExtensions = map[string]bool{
 	".rb": true, ".rs": true, ".scala": true, ".sh": true, ".swift": true, ".ts": true, ".tsx": true,
 }
 
+// Upper case only, so words like "todo list" in prose and names aren't markers.
 var todoPattern = regexp.MustCompile(`\b(TODO|FIXME)\b`)
 
 // ScanTodos returns the TODO and FIXME markers in root's source files.
@@ -142,20 +157,27 @@ func ScanTodos(root string) ([]TodoItem, error) {
 		return nil, err
 	}
 
+	r, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = r.Close() }()
+
 	var items []TodoItem
 	for _, rel := range files {
 		if !scannedExtensions[filepath.Ext(rel)] {
 			continue
 		}
-		items = append(items, scanFile(filepath.Join(root, rel), rel)...)
+		items = append(items, scanFile(r, rel)...)
 	}
 	return items, nil
 }
 
 // scanFile skips what it can't read, such as a file deleted since it was
-// listed or a minified line too long for the scanner.
-func scanFile(path, rel string) []TodoItem {
-	f, err := os.Open(path)
+// listed, a symlink out of the project or a minified line too long for the
+// scanner.
+func scanFile(r *os.Root, rel string) []TodoItem {
+	f, err := r.Open(rel)
 	if err != nil {
 		return nil
 	}
