@@ -10,6 +10,10 @@ const (
 	High   Priority = "HIGH"
 )
 
+func (p Priority) Valid() bool {
+	return p == Low || p == Medium || p == High
+}
+
 type TaskStatus string
 
 const (
@@ -17,7 +21,7 @@ const (
 	TaskCompleted TaskStatus = "completed"
 )
 
-type AddTaskArgs struct {
+type Task struct {
 	Title     string     `json:"title"`
 	UserStory string     `json:"user_story"`
 	Priority  Priority   `json:"priority"`

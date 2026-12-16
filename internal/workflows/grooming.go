@@ -31,7 +31,10 @@ func (w *GroomingWorkflow) Run(ctx context.Context) error {
 		return fmt.Errorf("read git log: %w", err)
 	}
 
-	existing, _ := backlog.LoadBacklog()
+	existing, err := backlog.Load(".")
+	if err != nil {
+		return fmt.Errorf("load backlog: %w", err)
+	}
 	existingTitles := make([]string, len(existing))
 	for i, t := range existing {
 		existingTitles[i] = t.Title
