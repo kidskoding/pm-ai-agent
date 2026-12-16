@@ -17,7 +17,11 @@ import (
 const DefaultModel = "gemini-3.8-flash"
 
 // maxToolRounds stops a model that keeps calling tools without answering.
-const maxToolRounds = 8
+const maxToolRounds = 25
+
+// Tool outputs from earlier turns longer than this are dropped from the chat
+// history, so a few large file reads don't fill the context window.
+const maxOldOutput = 2000
 
 type generator interface {
 	GenerateContent(ctx context.Context, model string, contents []*genai.Content, config *genai.GenerateContentConfig) (*genai.GenerateContentResponse, error)
@@ -79,18 +83,18 @@ func (a *PMAgent) Model() string {
 }
 
 // GenerateResponse sends prompt as the next message of the chat, runs any
-// tools the model calls and returns its answer. A failed turn leaves the
-// chat as it was.
+// tools the model calls and returns its answer. A turn that fails before any
+// tool runs leaves the chat as it was; one that fails after tools ran keeps a
+// note of what they did, so the model knows on the next turn.
 func (a *PMAgent) GenerateResponse(ctx context.Context, prompt string) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
 	answer, history, err := a.turn(ctx, a.history, prompt)
-	if err != nil {
-		return "", err
+	if history != nil {
+		a.history = history
 	}
-	a.history = history
-	return answer, nil
+	return answer, err
 }
 
 // Run answers prompt in a conversation of its own, so background work
@@ -101,15 +105,26 @@ func (a *PMAgent) Run(ctx context.Context, prompt string) (string, error) {
 }
 
 func (a *PMAgent) turn(ctx context.Context, history []*genai.Content, prompt string) (string, []*genai.Content, error) {
-	turn := append(history[:len(history):len(history)], genai.NewContentFromText(prompt, genai.RoleUser))
+	request := genai.NewContentFromText(prompt, genai.RoleUser)
+	turn := append(compact(history), request)
+	var ran []string
+	fail := func(err error) (string, []*genai.Content, error) {
+		if len(ran) == 0 {
+			return "", nil, err
+		}
+		note := "Before this turn failed I ran these tools, and their changes are in place:\n" +
+			strings.Join(ran, "\n") + "\nThen it failed: " + err.Error()
+		return "", append(history[:len(history):len(history)], request, genai.NewContentFromText(note, genai.RoleModel)), err
+	}
+
 	for range maxToolRounds {
 		resp, err := a.gen.GenerateContent(ctx, a.model, turn, a.config)
 		if err != nil {
-			return "", nil, err
+			return fail(err)
 		}
 		content, err := firstContent(resp)
 		if err != nil {
-			return "", nil, err
+			return fail(err)
 		}
 		// The reply goes back as is: Gemini rejects function calls whose
 		// thought signatures were dropped.
@@ -131,15 +146,52 @@ func (a *PMAgent) turn(ctx context.Context, history []*genai.Content, prompt str
 
 		results := make([]*genai.Part, len(calls))
 		for i, c := range calls {
+			out := a.tools.run(ctx, c)
+			ran = append(ran, "- "+c.Name+": "+firstLine(out))
 			results[i] = &genai.Part{FunctionResponse: &genai.FunctionResponse{
 				ID:       c.ID,
 				Name:     c.Name,
-				Response: map[string]any{"output": a.tools.run(ctx, c)},
+				Response: map[string]any{"output": out},
 			}}
 		}
 		turn = append(turn, genai.NewContentFromParts(results, genai.RoleUser))
 	}
-	return "", nil, fmt.Errorf("the model kept calling tools for %d rounds without answering", maxToolRounds)
+	return fail(fmt.Errorf("the model kept calling tools for %d rounds without answering", maxToolRounds))
+}
+
+// compact copies history with long tool outputs replaced by a short note. The
+// model can call the tool again if it still needs the output.
+func compact(history []*genai.Content) []*genai.Content {
+	out := make([]*genai.Content, len(history), len(history)+1)
+	for i, c := range history {
+		out[i] = c
+		for j, p := range c.Parts {
+			r := p.FunctionResponse
+			if r == nil {
+				continue
+			}
+			if s, _ := r.Response["output"].(string); len(s) <= maxOldOutput {
+				continue
+			}
+			if out[i] == c {
+				out[i] = &genai.Content{Role: c.Role, Parts: append([]*genai.Part(nil), c.Parts...)}
+			}
+			out[i].Parts[j] = &genai.Part{FunctionResponse: &genai.FunctionResponse{
+				ID:       r.ID,
+				Name:     r.Name,
+				Response: map[string]any{"output": "(output dropped from an earlier turn to save space; call the tool again if you need it)"},
+			}}
+		}
+	}
+	return out
+}
+
+func firstLine(s string) string {
+	s, _, _ = strings.Cut(s, "\n")
+	if r := []rune(s); len(r) > 200 {
+		s = string(r[:200]) + "…"
+	}
+	return s
 }
 
 func firstContent(resp *genai.GenerateContentResponse) (*genai.Content, error) {
