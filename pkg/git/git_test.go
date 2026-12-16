@@ -2,7 +2,9 @@ package git
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -108,5 +110,61 @@ func TestSince(t *testing.T) {
 	}
 	if len(after) != 0 {
 		t.Fatalf("Since after HEAD returned %d commits", len(after))
+	}
+}
+
+func write(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFilesRespectsGitignore(t *testing.T) {
+	dir := t.TempDir()
+	if out, err := exec.Command("git", "-C", dir, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
+	write(t, filepath.Join(dir, ".gitignore"), "dist/\n")
+	write(t, filepath.Join(dir, "main.go"), "package main\n")
+	write(t, filepath.Join(dir, "dist", "bundle.js"), "// TODO: generated\n")
+
+	files, err := Files(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(files, ",") != ".gitignore,main.go" {
+		t.Fatalf("Files = %v", files)
+	}
+}
+
+func TestFilesOutsideGitSkipsDependencies(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "app.py"), "")
+	write(t, filepath.Join(dir, "node_modules", "lib", "index.js"), "")
+	write(t, filepath.Join(dir, ".cache", "x"), "")
+
+	files, err := Files(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 || files[0] != "app.py" {
+		t.Fatalf("Files = %v", files)
+	}
+}
+
+func TestScanTodosMatchesMarkersOnly(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "todo.go"), "package todo\n\nvar todos []string // TODOS aren't markers\n// TODO(ani): real one\n")
+
+	items, err := ScanTodos(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].Line != 4 {
+		t.Fatalf("ScanTodos = %+v", items)
 	}
 }

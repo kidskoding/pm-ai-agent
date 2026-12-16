@@ -4,9 +4,11 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -80,6 +82,45 @@ func LatestHash() (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+// Files lists the project's files relative to root. In a git repo it's
+// what git tracks or would track, so ignored build output stays out;
+// elsewhere it walks the tree, skipping hidden and dependency folders.
+func Files(root string) ([]string, error) {
+	out, err := exec.Command("git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard").Output()
+	if err == nil {
+		var files []string
+		for f := range strings.SplitSeq(string(out), "\x00") {
+			if f != "" {
+				files = append(files, filepath.FromSlash(f))
+			}
+		}
+		return files, nil
+	}
+
+	var files []string
+	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name := d.Name()
+		if d.IsDir() {
+			if path != root && (strings.HasPrefix(name, ".") || skippedDirs[name]) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		files = append(files, rel)
+		return nil
+	})
+	return files, err
+}
+
+var skippedDirs = map[string]bool{"node_modules": true, "vendor": true, "target": true, "dist": true, "build": true}
+
 type TodoItem struct {
 	File string
 	Line int
@@ -87,50 +128,45 @@ type TodoItem struct {
 }
 
 var scannedExtensions = map[string]bool{
-	".go": true, ".ts": true, ".js": true, ".py": true,
-	".rs": true, ".java": true, ".cpp": true, ".c": true,
+	".c": true, ".cc": true, ".cpp": true, ".cs": true, ".go": true, ".h": true, ".hpp": true,
+	".java": true, ".js": true, ".jsx": true, ".kt": true, ".nix": true, ".php": true, ".py": true,
+	".rb": true, ".rs": true, ".scala": true, ".sh": true, ".swift": true, ".ts": true, ".tsx": true,
 }
 
-// ScanTodos walks root and returns all TODO/FIXME comments in source files.
+var todoPattern = regexp.MustCompile(`\b(TODO|FIXME)\b`)
+
+// ScanTodos returns the TODO and FIXME markers in root's source files.
 func ScanTodos(root string) ([]TodoItem, error) {
+	files, err := Files(root)
+	if err != nil {
+		return nil, err
+	}
+
 	var items []TodoItem
-	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
+	for _, rel := range files {
+		if !scannedExtensions[filepath.Ext(rel)] {
+			continue
 		}
-		if info.IsDir() {
-			name := info.Name()
-			if name == ".git" || name == "vendor" || name == "node_modules" {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !scannedExtensions[filepath.Ext(path)] {
-			return nil
-		}
+		items = append(items, scanFile(filepath.Join(root, rel), rel)...)
+	}
+	return items, nil
+}
 
-		f, err := os.Open(path)
-		if err != nil {
-			return nil
-		}
-		defer func() { _ = f.Close() }()
-
-		scanner := bufio.NewScanner(f)
-		lineNum := 0
-		for scanner.Scan() {
-			lineNum++
-			line := scanner.Text()
-			upper := strings.ToUpper(line)
-			if strings.Contains(upper, "TODO") || strings.Contains(upper, "FIXME") {
-				rel, _ := filepath.Rel(root, path)
-				items = append(items, TodoItem{
-					File: rel,
-					Line: lineNum,
-					Text: strings.TrimSpace(line),
-				})
-			}
-		}
+// scanFile skips what it can't read, such as a file deleted since it was
+// listed or a minified line too long for the scanner.
+func scanFile(path, rel string) []TodoItem {
+	f, err := os.Open(path)
+	if err != nil {
 		return nil
-	})
-	return items, err
+	}
+	defer func() { _ = f.Close() }()
+
+	var items []TodoItem
+	scanner := bufio.NewScanner(f)
+	for line := 1; scanner.Scan(); line++ {
+		if text := scanner.Text(); todoPattern.MatchString(text) {
+			items = append(items, TodoItem{File: rel, Line: line, Text: strings.TrimSpace(text)})
+		}
+	}
+	return items
 }
