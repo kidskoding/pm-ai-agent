@@ -2,19 +2,24 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/tmc/langchaingo/llms"
+	"google.golang.org/genai"
 
 	"github.com/kidskoding/pm-ai-agent/pkg/backlog"
 )
 
 func call(t *testing.T, tb toolbox, name, args string) string {
 	t.Helper()
-	return tb.run(context.Background(), llms.FunctionCall{Name: name, Arguments: args})
+	var m map[string]any
+	if err := json.Unmarshal([]byte(args), &m); err != nil {
+		t.Fatal(err)
+	}
+	return tb.run(context.Background(), &genai.FunctionCall{Name: name, Args: m})
 }
 
 func TestCreateTaskMakesBacklogDir(t *testing.T) {
@@ -126,8 +131,8 @@ func TestPostIssueWithoutGitHub(t *testing.T) {
 
 func TestBadArgumentsAndUnknownTools(t *testing.T) {
 	tb := toolbox{root: t.TempDir()}
-	if out := call(t, tb, "create_task", `{not json`); !strings.HasPrefix(out, "Error: invalid arguments for create_task") {
-		t.Errorf("bad JSON: %s", out)
+	if out := call(t, tb, "create_task", `{"title":42}`); !strings.HasPrefix(out, "Error: invalid arguments for create_task") {
+		t.Errorf("wrong argument type: %s", out)
 	}
 	if out := call(t, tb, "launch_rockets", `{}`); out != `Error: unknown tool "launch_rockets"` {
 		t.Errorf("unknown tool: %s", out)

@@ -2,93 +2,134 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 
-	"github.com/tmc/langchaingo/llms"
-	"github.com/tmc/langchaingo/llms/googleai"
+	"google.golang.org/genai"
 
 	"github.com/kidskoding/pm-ai-agent/pkg/ghclient"
 )
 
-type PMAgent struct {
-	LLM     *googleai.GoogleAI
-	History []llms.MessageContent
-	tools   toolbox
+// DefaultModel is used when GEMINI_MODEL isn't set.
+const DefaultModel = "gemini-3.8-flash"
+
+// maxToolRounds stops a model that keeps calling tools without answering.
+const maxToolRounds = 8
+
+type generator interface {
+	GenerateContent(ctx context.Context, model string, contents []*genai.Content, config *genai.GenerateContentConfig) (*genai.GenerateContentResponse, error)
 }
 
-func NewPMAgent(ctx context.Context, projectContext string, github *ghclient.Client) (*PMAgent, error) {
-	apiKey := os.Getenv("GEMINI_API_KEY")
-	if apiKey == "" {
-		return nil, fmt.Errorf("GEMINI_API_KEY environment variable is not set")
-	}
+// PMAgent is a Gemini chat session with tools for working on one project.
+// It is safe for concurrent use; turns run one at a time.
+type PMAgent struct {
+	gen    generator
+	model  string
+	config *genai.GenerateContentConfig
+	tools  toolbox
 
-	llm, err := googleai.New(ctx, googleai.WithAPIKey(apiKey))
+	mu      sync.Mutex
+	history []*genai.Content
+}
+
+// New connects to the Gemini API with GEMINI_API_KEY and uses GEMINI_MODEL,
+// or DefaultModel when that's unset.
+func New(ctx context.Context, projectContext string, github *ghclient.Client) (*PMAgent, error) {
+	key := os.Getenv("GEMINI_API_KEY")
+	if key == "" {
+		return nil, errors.New("GEMINI_API_KEY is not set")
+	}
+	client, err := genai.NewClient(ctx, &genai.ClientConfig{APIKey: key, Backend: genai.BackendGeminiAPI})
 	if err != nil {
 		return nil, err
 	}
-
-	preamble := fmt.Sprintf(`You are an Elite Autonomous Product Manager. 
-You are currently managing a Go project with the following structure:
-%s
-
-Your capabilities:
-1. CREATE_TASK: Add items to the JSON backlog.
-2. DELETE_TASK: Remove items from the backlog by their exact title.
-3. READ_FILE: Inspect actual source code to give precise technical PM advice.
-4. GENERATE_PRD: Write deep, professional Product Requirement Documents in Markdown.
-5. SCAN_TODOS: Look for TODO/FIXME in the source code.
-6. READ_GIT_LOG: See what the engineers have been shipping.
-7. POST_GITHUB_ISSUE: Escalate tasks to GitHub Issues.
-
-Strategic Mandate:
-- Don't just answer questions; proactively manage the project.
-- If you notice a file is missing or a feature is underspecified, READ the relevant code and propose a TASK.
-- Use tools to maintain a 'Single Source of Truth' in the 'backlog/' and 'docs/prd/' directories.`, projectContext)
-
-	history := []llms.MessageContent{
-		llms.TextParts(llms.ChatMessageTypeSystem, preamble),
+	model := os.Getenv("GEMINI_MODEL")
+	if model == "" {
+		model = DefaultModel
 	}
-
-	return &PMAgent{
-		LLM:     llm,
-		History: history,
-		tools:   toolbox{root: ".", github: github},
-	}, nil
+	return newAgent(client.Models, model, ".", projectContext, github), nil
 }
 
+func newAgent(gen generator, model, root, projectContext string, github *ghclient.Client) *PMAgent {
+	return &PMAgent{
+		gen:   gen,
+		model: model,
+		config: &genai.GenerateContentConfig{
+			SystemInstruction: genai.NewContentFromText(systemPrompt(projectContext), genai.RoleUser),
+			Tools:             []*genai.Tool{{FunctionDeclarations: toolDefs}},
+		},
+		tools: toolbox{root: root, github: github},
+	}
+}
+
+func systemPrompt(projectContext string) string {
+	return `You are the product manager for the software project in the current directory. Its files:
+
+` + projectContext + `
+Keep the backlog in backlog/ and PRDs in docs/prd/ with your tools. Read the relevant code before you propose work, and make each task specific enough to start on. When a tool reports an error, fix the call or tell the user what went wrong. Reply in plain text, since a terminal shows your answers.`
+}
+
+// GenerateResponse sends prompt, runs any tools the model calls and returns
+// its answer. A failed turn leaves the conversation as it was.
 func (a *PMAgent) GenerateResponse(ctx context.Context, prompt string) (string, error) {
-	a.History = append(a.History, llms.TextParts(llms.ChatMessageTypeGeneric, prompt))
+	a.mu.Lock()
+	defer a.mu.Unlock()
 
-	resp, err := a.LLM.GenerateContent(ctx, a.History,
-		llms.WithModel("gemini-2.0-flash"),
-		llms.WithTools(toolDefs),
-	)
-	if err != nil {
-		return "", err
-	}
+	turn := append(a.history[:len(a.history):len(a.history)], genai.NewContentFromText(prompt, genai.RoleUser))
+	for range maxToolRounds {
+		resp, err := a.gen.GenerateContent(ctx, a.model, turn, a.config)
+		if err != nil {
+			return "", err
+		}
+		content, err := firstContent(resp)
+		if err != nil {
+			return "", err
+		}
+		// The reply goes back as is: Gemini rejects function calls whose
+		// thought signatures were dropped.
+		turn = append(turn, content)
 
-	if len(resp.Choices) == 0 {
-		return "", fmt.Errorf("no response from agent")
-	}
-
-	choice := resp.Choices[0]
-
-	if len(choice.ToolCalls) > 0 {
-		var toolResults []string
-		for _, tc := range choice.ToolCalls {
-			toolResults = append(toolResults, a.tools.run(ctx, *tc.FunctionCall))
+		var calls []*genai.FunctionCall
+		var text strings.Builder
+		for _, p := range content.Parts {
+			switch {
+			case p.FunctionCall != nil:
+				calls = append(calls, p.FunctionCall)
+			case p.Text != "" && !p.Thought:
+				text.WriteString(p.Text)
+			}
+		}
+		if len(calls) == 0 {
+			a.history = turn
+			return text.String(), nil
 		}
 
-		// Combine tool results and return
-		finalMsg := strings.Join(toolResults, "\n")
-		a.History = append(a.History, llms.TextParts(llms.ChatMessageTypeAI, finalMsg))
-		return finalMsg, nil
+		results := make([]*genai.Part, len(calls))
+		for i, c := range calls {
+			results[i] = &genai.Part{FunctionResponse: &genai.FunctionResponse{
+				ID:       c.ID,
+				Name:     c.Name,
+				Response: map[string]any{"output": a.tools.run(ctx, c)},
+			}}
+		}
+		turn = append(turn, genai.NewContentFromParts(results, genai.RoleUser))
 	}
+	return "", fmt.Errorf("the model kept calling tools for %d rounds without answering", maxToolRounds)
+}
 
-	responseText := choice.Content
-	a.History = append(a.History, llms.TextParts(llms.ChatMessageTypeAI, responseText))
-
-	return responseText, nil
+func firstContent(resp *genai.GenerateContentResponse) (*genai.Content, error) {
+	if len(resp.Candidates) == 0 {
+		if fb := resp.PromptFeedback; fb != nil && fb.BlockReason != "" {
+			return nil, fmt.Errorf("the prompt was blocked: %s", fb.BlockReason)
+		}
+		return nil, errors.New("the model returned no answer")
+	}
+	c := resp.Candidates[0]
+	if c.Content == nil || len(c.Content.Parts) == 0 {
+		return nil, fmt.Errorf("the model returned an empty answer (finish reason %s)", c.FinishReason)
+	}
+	return c.Content, nil
 }

@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/tmc/langchaingo/llms"
+	"google.golang.org/genai"
 
 	"github.com/kidskoding/pm-ai-agent/pkg/backlog"
 	"github.com/kidskoding/pm-ai-agent/pkg/ghclient"
@@ -22,7 +22,7 @@ import (
 // maxReadBytes keeps one read_file call from filling the model's context.
 const maxReadBytes = 64 << 10
 
-var toolDefs = []llms.Tool{
+var toolDefs = []*genai.FunctionDeclaration{
 	function("create_task", "Add a task to the project backlog.", map[string]any{
 		"title":      prop("string", "Short, specific task title"),
 		"user_story": prop("string", "As a <user>, I want <goal> so that <reason>"),
@@ -49,18 +49,15 @@ var toolDefs = []llms.Tool{
 	}, "title", "body"),
 }
 
-func function(name, description string, properties map[string]any, required ...string) llms.Tool {
+func function(name, description string, properties map[string]any, required ...string) *genai.FunctionDeclaration {
 	params := map[string]any{"type": "object", "properties": properties}
 	if len(required) > 0 {
 		params["required"] = required
 	}
-	return llms.Tool{
-		Type: "function",
-		Function: &llms.FunctionDefinition{
-			Name:        name,
-			Description: description,
-			Parameters:  params,
-		},
+	return &genai.FunctionDeclaration{
+		Name:                 name,
+		Description:          description,
+		ParametersJsonSchema: params,
 	}
 }
 
@@ -76,7 +73,7 @@ type toolbox struct {
 
 // run executes a tool call and returns what the model should see. Failures
 // come back as text too, so the model can correct itself or tell the user.
-func (t toolbox) run(ctx context.Context, call llms.FunctionCall) string {
+func (t toolbox) run(ctx context.Context, call *genai.FunctionCall) string {
 	out, err := t.dispatch(ctx, call)
 	if err != nil {
 		return "Error: " + err.Error()
@@ -84,7 +81,7 @@ func (t toolbox) run(ctx context.Context, call llms.FunctionCall) string {
 	return out
 }
 
-func (t toolbox) dispatch(ctx context.Context, call llms.FunctionCall) (string, error) {
+func (t toolbox) dispatch(ctx context.Context, call *genai.FunctionCall) (string, error) {
 	switch call.Name {
 	case "create_task":
 		var args models.Task
@@ -192,8 +189,12 @@ func (t toolbox) dispatch(ctx context.Context, call llms.FunctionCall) (string, 
 	return "", fmt.Errorf("unknown tool %q", call.Name)
 }
 
-func decode(call llms.FunctionCall, v any) error {
-	if err := json.Unmarshal([]byte(call.Arguments), v); err != nil {
+func decode(call *genai.FunctionCall, v any) error {
+	data, err := json.Marshal(call.Args)
+	if err == nil {
+		err = json.Unmarshal(data, v)
+	}
+	if err != nil {
 		return fmt.Errorf("invalid arguments for %s: %w", call.Name, err)
 	}
 	return nil

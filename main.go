@@ -151,7 +151,7 @@ func main() {
 
 	github := ghclient.New()
 
-	pmAgent, err := agent.NewPMAgent(ctx, projectCtx.Structure, github)
+	pmAgent, err := agent.New(ctx, projectCtx.Structure, github)
 	if err != nil {
 		log.Fatalf("Failed to initialize agent: %v", err)
 	}
