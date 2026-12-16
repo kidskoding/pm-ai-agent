@@ -23,7 +23,7 @@ const (
 
 type AgentResponseMsg string
 type ErrMsg error
-type BacklogMsg []models.AddTaskArgs
+type BacklogMsg []models.Task
 type WorkflowEventMsg models.WorkflowRun
 
 type Model struct {
@@ -35,7 +35,7 @@ type Model struct {
 	Loading      bool
 	Agent        *agent.PMAgent
 	Mode         ViewMode
-	Backlog      []models.AddTaskArgs
+	Backlog      []models.Task
 	WorkflowRuns map[string]models.WorkflowRun
 }
 

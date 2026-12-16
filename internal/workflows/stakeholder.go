@@ -42,7 +42,10 @@ func (w *StakeholderWorkflow) Run(ctx context.Context) error {
 		}
 	}
 
-	tasks, _ := backlog.LoadBacklog()
+	tasks, err := backlog.Load(".")
+	if err != nil {
+		return fmt.Errorf("load backlog: %w", err)
+	}
 
 	prompt := buildStakeholderPrompt(recent, tasks)
 	update, err := w.Agent.GenerateResponse(ctx, prompt)
@@ -63,7 +66,7 @@ func (w *StakeholderWorkflow) Run(ctx context.Context) error {
 	return w.GitHub.CreateIssue(ctx, title, update, []string{"stakeholder-update"})
 }
 
-func buildStakeholderPrompt(commits []git.Commit, tasks []models.AddTaskArgs) string {
+func buildStakeholderPrompt(commits []git.Commit, tasks []models.Task) string {
 	var sb strings.Builder
 	sb.WriteString("Write a weekly stakeholder update for a non-technical audience.\n\n")
 
@@ -75,7 +78,7 @@ func buildStakeholderPrompt(commits []git.Commit, tasks []models.AddTaskArgs) st
 		sb.WriteString("\n")
 	}
 
-	var pending, completed []models.AddTaskArgs
+	var pending, completed []models.Task
 	for _, t := range tasks {
 		if t.Status == models.TaskCompleted {
 			completed = append(completed, t)

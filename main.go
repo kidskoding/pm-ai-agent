@@ -39,7 +39,10 @@ func (m model) Init() tea.Cmd {
 
 func fetchBacklogCmd() tea.Cmd {
 	return func() tea.Msg {
-		tasks, _ := backlog.LoadBacklog()
+		tasks, err := backlog.Load(".")
+		if err != nil {
+			return app.ErrMsg(err)
+		}
 		return app.BacklogMsg(tasks)
 	}
 }
