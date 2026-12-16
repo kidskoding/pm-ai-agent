@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestReadLog(t *testing.T) {
@@ -83,5 +84,29 @@ func TestScanTodos_IgnoresGitDir(t *testing.T) {
 	}
 	if len(items) != 0 {
 		t.Errorf("expected 0 items from .git dir, got %d", len(items))
+	}
+}
+
+func TestSince(t *testing.T) {
+	all, err := ReadLog(1)
+	if err != nil || len(all) == 0 {
+		t.Fatalf("ReadLog: %v", err)
+	}
+	newest := all[0].Time
+
+	before, err := Since(newest.Add(-time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(before) == 0 || before[0].Hash != all[0].Hash {
+		t.Fatalf("Since just before HEAD missed it: %+v", before)
+	}
+
+	after, err := Since(newest.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after) != 0 {
+		t.Fatalf("Since after HEAD returned %d commits", len(after))
 	}
 }

@@ -5,53 +5,56 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/kidskoding/pm-ai-agent/internal/agent"
 	"github.com/kidskoding/pm-ai-agent/pkg/backlog"
-	"github.com/kidskoding/pm-ai-agent/pkg/ghclient"
 	"github.com/kidskoding/pm-ai-agent/pkg/git"
 )
 
+// maxTodos keeps a codebase full of TODOs from crowding out the rest of the prompt.
+const maxTodos = 100
+
+// GroomingWorkflow turns new TODOs and recent commits into backlog tasks.
 type GroomingWorkflow struct {
-	Agent  *agent.PMAgent
-	GitHub *ghclient.Client
+	Agent Runner
+	Root  string
 }
 
-func NewGroomingWorkflow(a *agent.PMAgent, gh *ghclient.Client) *GroomingWorkflow {
-	return &GroomingWorkflow{Agent: a, GitHub: gh}
+func NewGroomingWorkflow(a Runner, root string) *GroomingWorkflow {
+	return &GroomingWorkflow{Agent: a, Root: root}
 }
 
 func (w *GroomingWorkflow) Run(ctx context.Context) error {
-	todos, err := git.ScanTodos(".")
+	todos, err := git.ScanTodos(w.Root)
 	if err != nil {
 		return fmt.Errorf("scan todos: %w", err)
 	}
-
 	commits, err := git.ReadLog(10)
 	if err != nil {
 		return fmt.Errorf("read git log: %w", err)
 	}
-
-	existing, err := backlog.Load(".")
+	existing, err := backlog.Load(w.Root)
 	if err != nil {
 		return fmt.Errorf("load backlog: %w", err)
 	}
-	existingTitles := make([]string, len(existing))
+	titles := make([]string, len(existing))
 	for i, t := range existing {
-		existingTitles[i] = t.Title
+		titles[i] = t.Title
 	}
 
-	prompt := buildGroomingPrompt(todos, commits, existingTitles)
-	_, err = w.Agent.GenerateResponse(ctx, prompt)
+	_, err = w.Agent.Run(ctx, groomingPrompt(todos, commits, titles))
 	return err
 }
 
-func buildGroomingPrompt(todos []git.TodoItem, commits []git.Commit, existingTitles []string) string {
+func groomingPrompt(todos []git.TodoItem, commits []git.Commit, existing []string) string {
 	var sb strings.Builder
-	sb.WriteString("You are performing autonomous backlog grooming.\n\n")
+	sb.WriteString("Groom the backlog after the latest commit.\n\n")
 
 	if len(todos) > 0 {
-		sb.WriteString("TODOs found in source code:\n")
-		for _, t := range todos {
+		sb.WriteString("TODO and FIXME comments in the code:\n")
+		for i, t := range todos {
+			if i == maxTodos {
+				fmt.Fprintf(&sb, "...and %d more\n", len(todos)-maxTodos)
+				break
+			}
 			fmt.Fprintf(&sb, "- %s:%d: %s\n", t.File, t.Line, t.Text)
 		}
 		sb.WriteString("\n")
@@ -60,19 +63,19 @@ func buildGroomingPrompt(todos []git.TodoItem, commits []git.Commit, existingTit
 	if len(commits) > 0 {
 		sb.WriteString("Recent commits:\n")
 		for _, c := range commits {
-			fmt.Fprintf(&sb, "- [%s] %s (%s): %s\n", c.Hash[:7], c.Author, c.Date, c.Message)
+			fmt.Fprintf(&sb, "- %s %s (%s): %s\n", c.Hash[:7], c.Author, c.Date, c.Message)
 		}
 		sb.WriteString("\n")
 	}
 
-	if len(existingTitles) > 0 {
-		sb.WriteString("Existing backlog (do not duplicate these):\n")
-		for _, t := range existingTitles {
+	if len(existing) > 0 {
+		sb.WriteString("Already in the backlog, so don't add these again:\n")
+		for _, t := range existing {
 			fmt.Fprintf(&sb, "- %s\n", t)
 		}
 		sb.WriteString("\n")
 	}
 
-	sb.WriteString("Based on the above, use the create_task tool to add tasks for any important missing functionality or technical debt. Be selective — only create tasks that provide real product value. If nothing meaningful is missing, do nothing.")
+	sb.WriteString("Use create_task for missing functionality or technical debt that matters to the product. Be selective. If nothing important is missing, create nothing.")
 	return sb.String()
 }

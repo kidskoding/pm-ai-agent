@@ -157,9 +157,9 @@ func main() {
 	}
 
 	d := daemon.New(
-		workflows.NewGroomingWorkflow(pmAgent, github),
-		workflows.NewStandupWorkflow(pmAgent, github),
-		workflows.NewStakeholderWorkflow(pmAgent, github),
+		workflows.NewGroomingWorkflow(pmAgent, "."),
+		workflows.NewStandupWorkflow(pmAgent, github, "."),
+		workflows.NewStakeholderWorkflow(pmAgent, github, "."),
 	)
 
 	cancelCtx, cancel := context.WithCancel(ctx)

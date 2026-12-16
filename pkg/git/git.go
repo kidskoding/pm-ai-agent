@@ -2,55 +2,80 @@ package git
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 )
 
 type Commit struct {
 	Hash    string
 	Author  string
 	Date    string
+	Time    time.Time
 	Message string
 }
 
 // ReadLog returns the last n commits from the current git repo.
 func ReadLog(n int) ([]Commit, error) {
-	out, err := exec.Command("git", "log",
-		fmt.Sprintf("-n%d", n),
-		"--format=%H|%an|%ad|%s",
-		"--date=short",
-	).Output()
+	return readLog(fmt.Sprintf("-n%d", n))
+}
+
+// Since returns the commits made after t, newest first.
+func Since(t time.Time) ([]Commit, error) {
+	return readLog("--since=" + t.Format(time.RFC3339))
+}
+
+// fieldSep can't appear in names or subjects, unlike "|".
+const fieldSep = "\x1f"
+
+func readLog(args ...string) ([]Commit, error) {
+	args = append([]string{"log", "--format=%H" + fieldSep + "%an" + fieldSep + "%ct" + fieldSep + "%s"}, args...)
+	out, err := exec.Command("git", args...).Output()
 	if err != nil {
-		return nil, err
+		return nil, gitError(err)
 	}
 
 	var commits []Commit
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if line == "" {
-			continue
-		}
-		parts := strings.SplitN(line, "|", 4)
+	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
+		parts := strings.SplitN(line, fieldSep, 4)
 		if len(parts) != 4 {
 			continue
 		}
+		unix, err := strconv.ParseInt(parts[2], 10, 64)
+		if err != nil {
+			continue
+		}
+		t := time.Unix(unix, 0)
 		commits = append(commits, Commit{
 			Hash:    parts[0],
 			Author:  parts[1],
-			Date:    parts[2],
+			Date:    t.Format(time.DateOnly),
+			Time:    t,
 			Message: parts[3],
 		})
 	}
 	return commits, nil
 }
 
+// gitError keeps git's own explanation, which exec drops into Stderr.
+func gitError(err error) error {
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && len(exit.Stderr) > 0 {
+		return fmt.Errorf("git: %s", strings.TrimSpace(string(exit.Stderr)))
+	}
+	return err
+}
+
 // LatestHash returns the SHA of HEAD.
 func LatestHash() (string, error) {
 	out, err := exec.Command("git", "rev-parse", "HEAD").Output()
 	if err != nil {
-		return "", err
+		return "", gitError(err)
 	}
 	return strings.TrimSpace(string(out)), nil
 }
