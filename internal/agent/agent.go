@@ -23,8 +23,9 @@ type generator interface {
 	GenerateContent(ctx context.Context, model string, contents []*genai.Content, config *genai.GenerateContentConfig) (*genai.GenerateContentResponse, error)
 }
 
-// PMAgent is a Gemini chat session with tools for working on one project.
-// It is safe for concurrent use; turns run one at a time.
+// PMAgent is a Gemini chat with tools for working on one project. It is
+// safe for concurrent use: chat turns run one at a time, and Run calls run
+// alongside them.
 type PMAgent struct {
 	gen    generator
 	model  string
@@ -72,21 +73,38 @@ func systemPrompt(projectContext string) string {
 Keep the backlog in backlog/ and PRDs in docs/prd/ with your tools. Read the relevant code before you propose work, and make each task specific enough to start on. When a tool reports an error, fix the call or tell the user what went wrong. Reply in plain text, since a terminal shows your answers.`
 }
 
-// GenerateResponse sends prompt, runs any tools the model calls and returns
-// its answer. A failed turn leaves the conversation as it was.
+// GenerateResponse sends prompt as the next message of the chat, runs any
+// tools the model calls and returns its answer. A failed turn leaves the
+// chat as it was.
 func (a *PMAgent) GenerateResponse(ctx context.Context, prompt string) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	turn := append(a.history[:len(a.history):len(a.history)], genai.NewContentFromText(prompt, genai.RoleUser))
+	answer, history, err := a.turn(ctx, a.history, prompt)
+	if err != nil {
+		return "", err
+	}
+	a.history = history
+	return answer, nil
+}
+
+// Run answers prompt in a conversation of its own, so background work
+// neither waits on the chat nor shows up in it.
+func (a *PMAgent) Run(ctx context.Context, prompt string) (string, error) {
+	answer, _, err := a.turn(ctx, nil, prompt)
+	return answer, err
+}
+
+func (a *PMAgent) turn(ctx context.Context, history []*genai.Content, prompt string) (string, []*genai.Content, error) {
+	turn := append(history[:len(history):len(history)], genai.NewContentFromText(prompt, genai.RoleUser))
 	for range maxToolRounds {
 		resp, err := a.gen.GenerateContent(ctx, a.model, turn, a.config)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 		content, err := firstContent(resp)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 		// The reply goes back as is: Gemini rejects function calls whose
 		// thought signatures were dropped.
@@ -103,8 +121,7 @@ func (a *PMAgent) GenerateResponse(ctx context.Context, prompt string) (string, 
 			}
 		}
 		if len(calls) == 0 {
-			a.history = turn
-			return text.String(), nil
+			return text.String(), turn, nil
 		}
 
 		results := make([]*genai.Part, len(calls))
@@ -117,7 +134,7 @@ func (a *PMAgent) GenerateResponse(ctx context.Context, prompt string) (string, 
 		}
 		turn = append(turn, genai.NewContentFromParts(results, genai.RoleUser))
 	}
-	return "", fmt.Errorf("the model kept calling tools for %d rounds without answering", maxToolRounds)
+	return "", nil, fmt.Errorf("the model kept calling tools for %d rounds without answering", maxToolRounds)
 }
 
 func firstContent(resp *genai.GenerateContentResponse) (*genai.Content, error) {

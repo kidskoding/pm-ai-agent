@@ -154,3 +154,20 @@ func TestBlockedPromptIsAnError(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestRunKeepsChatHistoryClean(t *testing.T) {
+	a, g := newTestAgent(t, textReply, textReply)
+	ctx := context.Background()
+	if _, err := a.Run(ctx, "write the standup"); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.history) != 0 {
+		t.Fatalf("Run added %d messages to the chat", len(a.history))
+	}
+	if _, err := a.GenerateResponse(ctx, "hello"); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(g.requests[1]["contents"].([]any)); n != 1 {
+		t.Fatalf("chat turn sent %d messages, want just its own", n)
+	}
+}

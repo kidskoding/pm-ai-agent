@@ -3,75 +3,59 @@ package workflows
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/kidskoding/pm-ai-agent/internal/agent"
 	"github.com/kidskoding/pm-ai-agent/pkg/backlog"
 	"github.com/kidskoding/pm-ai-agent/pkg/ghclient"
 	"github.com/kidskoding/pm-ai-agent/pkg/git"
 	"github.com/kidskoding/pm-ai-agent/pkg/models"
 )
 
+// StakeholderWorkflow writes a plain-language weekly update from the last
+// seven days of commits and the backlog, saves it under docs/updates/ and
+// opens it as a GitHub issue.
 type StakeholderWorkflow struct {
-	Agent  *agent.PMAgent
+	Agent  Runner
 	GitHub *ghclient.Client
+	Root   string
+	Now    func() time.Time
 }
 
-func NewStakeholderWorkflow(a *agent.PMAgent, gh *ghclient.Client) *StakeholderWorkflow {
-	return &StakeholderWorkflow{Agent: a, GitHub: gh}
+func NewStakeholderWorkflow(a Runner, gh *ghclient.Client, root string) *StakeholderWorkflow {
+	return &StakeholderWorkflow{Agent: a, GitHub: gh, Root: root, Now: time.Now}
 }
 
 func (w *StakeholderWorkflow) Run(ctx context.Context) error {
-	commits, err := git.ReadLog(100)
+	now := w.Now()
+	commits, err := git.Since(now.AddDate(0, 0, -7))
 	if err != nil {
 		return fmt.Errorf("read git log: %w", err)
 	}
-
-	cutoff := time.Now().Add(-7 * 24 * time.Hour)
-	var recent []git.Commit
-	for _, c := range commits {
-		d, err := time.Parse("2006-01-02", c.Date)
-		if err != nil {
-			continue
-		}
-		if !d.Before(cutoff.Truncate(24 * time.Hour)) {
-			recent = append(recent, c)
-		}
-	}
-
-	tasks, err := backlog.Load(".")
+	tasks, err := backlog.Load(w.Root)
 	if err != nil {
 		return fmt.Errorf("load backlog: %w", err)
 	}
 
-	prompt := buildStakeholderPrompt(recent, tasks)
-	update, err := w.Agent.GenerateResponse(ctx, prompt)
+	date := now.Format(time.DateOnly)
+	update, err := w.Agent.Run(ctx, stakeholderPrompt(date, commits, tasks))
 	if err != nil {
 		return err
 	}
-
-	date := time.Now().Format("2006-01-02")
-	path := filepath.Join("docs", "updates", date+".md")
-	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+	if err := writeDoc(w.Root, "updates", date, update); err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, []byte(update), 0644); err != nil {
-		return err
-	}
-
-	title := fmt.Sprintf("Stakeholder Update — %s", date)
-	return w.GitHub.CreateIssue(ctx, title, update, []string{"stakeholder-update"})
+	return w.GitHub.CreateIssue(ctx, "Stakeholder update, "+date, update, []string{"stakeholder-update"})
 }
 
-func buildStakeholderPrompt(commits []git.Commit, tasks []models.Task) string {
+func stakeholderPrompt(date string, commits []git.Commit, tasks []models.Task) string {
 	var sb strings.Builder
-	sb.WriteString("Write a weekly stakeholder update for a non-technical audience.\n\n")
+	sb.WriteString("Write this week's update for stakeholders who don't read code, such as a founder or an investor.\n\n")
 
-	if len(commits) > 0 {
-		sb.WriteString("What the team shipped this week (from git):\n")
+	if len(commits) == 0 {
+		sb.WriteString("No commits landed this week.\n\n")
+	} else {
+		sb.WriteString("Commits from the last seven days:\n")
 		for _, c := range commits {
 			fmt.Fprintf(&sb, "- %s: %s\n", c.Author, c.Message)
 		}
@@ -86,7 +70,6 @@ func buildStakeholderPrompt(commits []git.Commit, tasks []models.Task) string {
 			pending = append(pending, t)
 		}
 	}
-
 	if len(completed) > 0 {
 		sb.WriteString("Completed tasks:\n")
 		for _, t := range completed {
@@ -95,18 +78,13 @@ func buildStakeholderPrompt(commits []git.Commit, tasks []models.Task) string {
 		sb.WriteString("\n")
 	}
 	if len(pending) > 0 {
-		sb.WriteString("Pending tasks (backlog):\n")
+		sb.WriteString("Open tasks:\n")
 		for _, t := range pending {
 			fmt.Fprintf(&sb, "- [%s] %s\n", t.Priority, t.Title)
 		}
 		sb.WriteString("\n")
 	}
 
-	sb.WriteString("Write the update in this format:\n")
-	sb.WriteString("## Update — <date>\n\n")
-	sb.WriteString("**Shipped:** <2-3 sentences on what was completed, in plain English>\n\n")
-	sb.WriteString("**In progress:** <what the team is working on now>\n\n")
-	sb.WriteString("**At risk:** <anything that looks delayed or blocked, or 'Nothing flagged'>\n\n")
-	sb.WriteString("Avoid technical jargon. Write for a founder or investor.")
+	fmt.Fprintf(&sb, "Format it as Markdown, starting with \"## Update, %s\", then three short paragraphs: **Shipped**, **In progress** and **At risk** (say \"Nothing flagged\" if nothing is). Use plain language with no jargon. Don't use any tools.", date)
 	return sb.String()
 }
