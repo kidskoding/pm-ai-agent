@@ -52,7 +52,7 @@ func buildGroomingPrompt(todos []git.TodoItem, commits []git.Commit, existingTit
 	if len(todos) > 0 {
 		sb.WriteString("TODOs found in source code:\n")
 		for _, t := range todos {
-			sb.WriteString(fmt.Sprintf("- %s:%d: %s\n", t.File, t.Line, t.Text))
+			fmt.Fprintf(&sb, "- %s:%d: %s\n", t.File, t.Line, t.Text)
 		}
 		sb.WriteString("\n")
 	}
@@ -60,7 +60,7 @@ func buildGroomingPrompt(todos []git.TodoItem, commits []git.Commit, existingTit
 	if len(commits) > 0 {
 		sb.WriteString("Recent commits:\n")
 		for _, c := range commits {
-			sb.WriteString(fmt.Sprintf("- [%s] %s (%s): %s\n", c.Hash[:7], c.Author, c.Date, c.Message))
+			fmt.Fprintf(&sb, "- [%s] %s (%s): %s\n", c.Hash[:7], c.Author, c.Date, c.Message)
 		}
 		sb.WriteString("\n")
 	}
@@ -68,7 +68,7 @@ func buildGroomingPrompt(todos []git.TodoItem, commits []git.Commit, existingTit
 	if len(existingTitles) > 0 {
 		sb.WriteString("Existing backlog (do not duplicate these):\n")
 		for _, t := range existingTitles {
-			sb.WriteString(fmt.Sprintf("- %s\n", t))
+			fmt.Fprintf(&sb, "- %s\n", t)
 		}
 		sb.WriteString("\n")
 	}

@@ -73,7 +73,7 @@ func buildStakeholderPrompt(commits []git.Commit, tasks []models.Task) string {
 	if len(commits) > 0 {
 		sb.WriteString("What the team shipped this week (from git):\n")
 		for _, c := range commits {
-			sb.WriteString(fmt.Sprintf("- %s: %s\n", c.Author, c.Message))
+			fmt.Fprintf(&sb, "- %s: %s\n", c.Author, c.Message)
 		}
 		sb.WriteString("\n")
 	}
@@ -90,14 +90,14 @@ func buildStakeholderPrompt(commits []git.Commit, tasks []models.Task) string {
 	if len(completed) > 0 {
 		sb.WriteString("Completed tasks:\n")
 		for _, t := range completed {
-			sb.WriteString(fmt.Sprintf("- %s\n", t.Title))
+			fmt.Fprintf(&sb, "- %s\n", t.Title)
 		}
 		sb.WriteString("\n")
 	}
 	if len(pending) > 0 {
 		sb.WriteString("Pending tasks (backlog):\n")
 		for _, t := range pending {
-			sb.WriteString(fmt.Sprintf("- [%s] %s\n", t.Priority, t.Title))
+			fmt.Fprintf(&sb, "- [%s] %s\n", t.Priority, t.Title)
 		}
 		sb.WriteString("\n")
 	}

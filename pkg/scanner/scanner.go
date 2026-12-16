@@ -38,10 +38,10 @@ func ScanProject(root string) (*ProjectContext, error) {
 		}
 
 		if info.IsDir() {
-			sb.WriteString(fmt.Sprintf("Directory: %s\n", relPath))
+			fmt.Fprintf(&sb, "Directory: %s\n", relPath)
 		} else {
 			fileCount++
-			sb.WriteString(fmt.Sprintf("File: %s\n", relPath))
+			fmt.Fprintf(&sb, "File: %s\n", relPath)
 		}
 
 		return nil
