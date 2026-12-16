@@ -86,11 +86,12 @@ func View(m app.Model) string {
 	totalWidth := m.Viewport.Width + 26
 	var content string
 
-	if m.Mode == app.ChatView {
+	switch m.Mode {
+	case app.ChatView:
 		content = renderChat(m)
-	} else if m.Mode == app.BacklogView {
+	case app.BacklogView:
 		content = renderBacklog(m)
-	} else {
+	default:
 		content = renderWorkflows(m)
 	}
 

@@ -68,7 +68,7 @@ func buildStandupPrompt(commits []git.Commit) string {
 	} else {
 		sb.WriteString("Commits from the last 24 hours:\n")
 		for _, c := range commits {
-			sb.WriteString(fmt.Sprintf("- [%s] %s: %s\n", c.Author, c.Date, c.Message))
+			fmt.Fprintf(&sb, "- [%s] %s: %s\n", c.Author, c.Date, c.Message)
 		}
 	}
 

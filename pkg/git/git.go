@@ -88,7 +88,7 @@ func ScanTodos(root string) ([]TodoItem, error) {
 		if err != nil {
 			return nil
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 
 		scanner := bufio.NewScanner(f)
 		lineNum := 0
