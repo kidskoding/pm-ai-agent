@@ -1,58 +1,37 @@
+// Package scanner builds the file list the agent sees in its system prompt.
 package scanner
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
+
+	"github.com/kidskoding/pm-ai-agent/pkg/git"
 )
 
-// ProjectContext holds the summary of the codebase
+// maxListed keeps a large repo's file list from filling the prompt; the
+// agent can still read any file by path.
+const maxListed = 300
+
+// ProjectContext summarizes a project for the agent.
 type ProjectContext struct {
 	Structure string
 	FileCount int
 }
 
-// ScanProject crawls the current directory and returns a structural summary
+// ScanProject lists the files under root, one per line.
 func ScanProject(root string) (*ProjectContext, error) {
-	var sb strings.Builder
-	fileCount := 0
-
-	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-
-		// Ignore common noisy directories
-		if info.IsDir() {
-			name := info.Name()
-			if name == ".git" || name == "target" || name == "node_modules" || name == ".gemini" {
-				return filepath.SkipDir
-			}
-		}
-
-		// Only include files we care about (go files, md, etc)
-		relPath, _ := filepath.Rel(root, path)
-		if relPath == "." {
-			return nil
-		}
-
-		if info.IsDir() {
-			fmt.Fprintf(&sb, "Directory: %s\n", relPath)
-		} else {
-			fileCount++
-			fmt.Fprintf(&sb, "File: %s\n", relPath)
-		}
-
-		return nil
-	})
-
+	files, err := git.Files(root)
 	if err != nil {
 		return nil, err
 	}
 
-	return &ProjectContext{
-		Structure: sb.String(),
-		FileCount: fileCount,
-	}, nil
+	var sb strings.Builder
+	for i, f := range files {
+		if i == maxListed {
+			fmt.Fprintf(&sb, "...and %d more files\n", len(files)-maxListed)
+			break
+		}
+		sb.WriteString(f + "\n")
+	}
+	return &ProjectContext{Structure: sb.String(), FileCount: len(files)}, nil
 }
