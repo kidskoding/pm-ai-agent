@@ -112,3 +112,16 @@ func TestGroomingPromptCapsTodos(t *testing.T) {
 		t.Fatal("existing tasks are missing")
 	}
 }
+
+func TestEmptyReportsAreNotSaved(t *testing.T) {
+	runner := &fakeRunner{reply: " \n"}
+	w := NewStakeholderWorkflow(runner, nil, repo(t))
+	w.Now = func() time.Time { return head }
+
+	if err := w.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "empty report") {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(w.Root, "docs")); !os.IsNotExist(err) {
+		t.Fatal("wrote an empty update")
+	}
+}
