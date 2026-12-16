@@ -24,7 +24,7 @@ func New() *Client {
 		return nil
 	}
 	parts := strings.SplitN(repoStr, "/", 2)
-	if len(parts) != 2 {
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
 		return nil
 	}
 	ts := oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token})
@@ -34,6 +34,14 @@ func New() *Client {
 		owner:  parts[0],
 		repo:   parts[1],
 	}
+}
+
+// Repo returns "owner/repo", or "" if c is nil.
+func (c *Client) Repo() string {
+	if c == nil {
+		return ""
+	}
+	return c.owner + "/" + c.repo
 }
 
 // CreateIssue opens a new GitHub Issue. No-ops if c is nil.

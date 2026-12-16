@@ -41,7 +41,7 @@ type PMAgent struct {
 func New(ctx context.Context, projectContext string, github *ghclient.Client) (*PMAgent, error) {
 	key := os.Getenv("GEMINI_API_KEY")
 	if key == "" {
-		return nil, errors.New("GEMINI_API_KEY is not set")
+		return nil, errors.New("GEMINI_API_KEY is not set. Create a key at https://aistudio.google.com/apikey and add it to .env or your environment")
 	}
 	client, err := genai.NewClient(ctx, &genai.ClientConfig{APIKey: key, Backend: genai.BackendGeminiAPI})
 	if err != nil {
@@ -71,6 +71,11 @@ func systemPrompt(projectContext string) string {
 
 ` + projectContext + `
 Keep the backlog in backlog/ and PRDs in docs/prd/ with your tools. Read the relevant code before you propose work, and make each task specific enough to start on. When a tool reports an error, fix the call or tell the user what went wrong. Reply in plain text, since a terminal shows your answers.`
+}
+
+// Model is the name of the Gemini model the agent talks to.
+func (a *PMAgent) Model() string {
+	return a.model
 }
 
 // GenerateResponse sends prompt as the next message of the chat, runs any
