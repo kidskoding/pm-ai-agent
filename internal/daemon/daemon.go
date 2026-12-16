@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"pm-agent/internal/workflows"
-	"pm-agent/pkg/git"
-	"pm-agent/pkg/models"
-	"pm-agent/pkg/scheduler"
+	"github.com/kidskoding/pm-ai-agent/internal/workflows"
+	"github.com/kidskoding/pm-ai-agent/pkg/git"
+	"github.com/kidskoding/pm-ai-agent/pkg/models"
+	"github.com/kidskoding/pm-ai-agent/pkg/scheduler"
 )
 
 type Daemon struct {

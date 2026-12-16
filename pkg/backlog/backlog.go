@@ -4,7 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"pm-agent/pkg/models"
+
+	"github.com/kidskoding/pm-ai-agent/pkg/models"
 )
 
 // LoadBacklog reads all JSON files in the backlog directory and returns a slice of tasks

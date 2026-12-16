@@ -8,14 +8,15 @@ import (
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"pm-agent/internal/agent"
-	"pm-agent/pkg/models"
+
+	"github.com/kidskoding/pm-ai-agent/internal/agent"
+	"github.com/kidskoding/pm-ai-agent/pkg/models"
 )
 
 type ViewMode int
 
 const (
-	ChatView     ViewMode = iota
+	ChatView ViewMode = iota
 	BacklogView
 	WorkflowView
 )
@@ -70,11 +71,5 @@ func (m Model) UpdateAgent(prompt string) tea.Cmd {
 			return ErrMsg(err)
 		}
 		return AgentResponseMsg(resp)
-	}
-}
-
-func FetchBacklog() tea.Cmd {
-	return func() tea.Msg {
-		return nil
 	}
 }

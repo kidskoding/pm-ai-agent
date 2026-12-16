@@ -11,20 +11,21 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/joho/godotenv"
-	"pm-agent/internal/agent"
-	"pm-agent/internal/app"
-	"pm-agent/internal/daemon"
-	"pm-agent/internal/ui"
-	"pm-agent/internal/workflows"
-	"pm-agent/pkg/backlog"
-	"pm-agent/pkg/ghclient"
-	"pm-agent/pkg/models"
-	"pm-agent/pkg/scanner"
+
+	"github.com/kidskoding/pm-ai-agent/internal/agent"
+	"github.com/kidskoding/pm-ai-agent/internal/app"
+	"github.com/kidskoding/pm-ai-agent/internal/daemon"
+	"github.com/kidskoding/pm-ai-agent/internal/ui"
+	"github.com/kidskoding/pm-ai-agent/internal/workflows"
+	"github.com/kidskoding/pm-ai-agent/pkg/backlog"
+	"github.com/kidskoding/pm-ai-agent/pkg/ghclient"
+	"github.com/kidskoding/pm-ai-agent/pkg/models"
+	"github.com/kidskoding/pm-ai-agent/pkg/scanner"
 )
 
 type model struct {
-	appModel  app.Model
-	daemonCh  <-chan models.WorkflowRun
+	appModel app.Model
+	daemonCh <-chan models.WorkflowRun
 }
 
 func (m model) Init() tea.Cmd {

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"pm-agent/internal/agent"
-	"pm-agent/pkg/ghclient"
-	"pm-agent/pkg/git"
+	"github.com/kidskoding/pm-ai-agent/internal/agent"
+	"github.com/kidskoding/pm-ai-agent/pkg/ghclient"
+	"github.com/kidskoding/pm-ai-agent/pkg/git"
 )
 
 type StandupWorkflow struct {

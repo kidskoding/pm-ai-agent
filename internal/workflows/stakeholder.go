@@ -8,11 +8,11 @@ import (
 	"strings"
 	"time"
 
-	"pm-agent/internal/agent"
-	"pm-agent/pkg/backlog"
-	"pm-agent/pkg/ghclient"
-	"pm-agent/pkg/git"
-	"pm-agent/pkg/models"
+	"github.com/kidskoding/pm-ai-agent/internal/agent"
+	"github.com/kidskoding/pm-ai-agent/pkg/backlog"
+	"github.com/kidskoding/pm-ai-agent/pkg/ghclient"
+	"github.com/kidskoding/pm-ai-agent/pkg/git"
+	"github.com/kidskoding/pm-ai-agent/pkg/models"
 )
 
 type StakeholderWorkflow struct {

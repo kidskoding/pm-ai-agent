@@ -1,4 +1,4 @@
-module pm-agent
+module github.com/kidskoding/pm-ai-agent
 
 go 1.26.2
 

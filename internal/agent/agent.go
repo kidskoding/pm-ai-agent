@@ -11,8 +11,9 @@ import (
 
 	"github.com/tmc/langchaingo/llms"
 	"github.com/tmc/langchaingo/llms/googleai"
-	"pm-agent/pkg/ghclient"
-	"pm-agent/pkg/git"
+
+	"github.com/kidskoding/pm-ai-agent/pkg/ghclient"
+	"github.com/kidskoding/pm-ai-agent/pkg/git"
 )
 
 type PMAgent struct {
@@ -192,7 +193,7 @@ func (a *PMAgent) GenerateResponse(ctx context.Context, prompt string) (string, 
 			}
 			toolResults = append(toolResults, result)
 		}
-		
+
 		// Combine tool results and return
 		finalMsg := strings.Join(toolResults, "\n")
 		a.History = append(a.History, llms.TextParts(llms.ChatMessageTypeAI, finalMsg))
@@ -220,7 +221,9 @@ func (a *PMAgent) executeTool(tc llms.ToolCall) (string, error) {
 		return fmt.Sprintf("Success! Created task: %s", args.Title), nil
 
 	case "delete_task":
-		var args struct{ Title string `json:"title"` }
+		var args struct {
+			Title string `json:"title"`
+		}
 		json.Unmarshal([]byte(tc.FunctionCall.Arguments), &args)
 		// Simple search and delete
 		files, _ := os.ReadDir("backlog")
@@ -234,7 +237,9 @@ func (a *PMAgent) executeTool(tc llms.ToolCall) (string, error) {
 		return fmt.Sprintf("Task '%s' not found.", args.Title), nil
 
 	case "read_file":
-		var args struct{ Path string `json:"path"` }
+		var args struct {
+			Path string `json:"path"`
+		}
 		json.Unmarshal([]byte(tc.FunctionCall.Arguments), &args)
 		data, err := os.ReadFile(args.Path)
 		if err != nil {
