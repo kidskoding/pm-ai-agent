@@ -4,6 +4,7 @@ package daemon
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -24,6 +25,7 @@ type Daemon struct {
 	standup     Workflow
 	stakeholder Workflow
 	sched       *scheduler.Scheduler
+	standupAt   string
 
 	// Events reports each workflow as it starts and finishes. Events are
 	// dropped rather than block a workflow when nobody reads them.
@@ -44,6 +46,7 @@ func New(grooming, standup, stakeholder Workflow) *Daemon {
 	}
 
 	hour, minute := parseTime(os.Getenv("STANDUP_TIME"), 9, 0)
+	d.standupAt = fmt.Sprintf("%02d:%02d", hour, minute)
 	d.sched.Add(scheduler.Job{
 		Name:   "standup",
 		Hour:   hour,
@@ -58,6 +61,11 @@ func New(grooming, standup, stakeholder Workflow) *Daemon {
 		Fn:      func(ctx context.Context) { d.run(ctx, "stakeholder", d.stakeholder) },
 	})
 	return d
+}
+
+// StandupTime is when the daily standup runs, as HH:MM.
+func (d *Daemon) StandupTime() string {
+	return d.standupAt
 }
 
 // Run starts the scheduler and checks for new commits every minute until
