@@ -44,6 +44,7 @@ func run() error {
 	}
 
 	d := daemon.New(
+		".",
 		workflows.NewGroomingWorkflow(pmAgent, "."),
 		workflows.NewStandupWorkflow(pmAgent, github, "."),
 		workflows.NewStakeholderWorkflow(pmAgent, github, "."),

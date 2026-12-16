@@ -21,6 +21,7 @@ type Workflow interface {
 }
 
 type Daemon struct {
+	root        string
 	grooming    Workflow
 	standup     Workflow
 	stakeholder Workflow
@@ -35,8 +36,10 @@ type Daemon struct {
 	running map[string]bool
 }
 
-func New(grooming, standup, stakeholder Workflow) *Daemon {
+// New watches the git repository at root.
+func New(root string, grooming, standup, stakeholder Workflow) *Daemon {
 	d := &Daemon{
+		root:        root,
 		grooming:    grooming,
 		standup:     standup,
 		stakeholder: stakeholder,
@@ -73,7 +76,7 @@ func (d *Daemon) StandupTime() string {
 func (d *Daemon) Run(ctx context.Context) {
 	go d.sched.Run(ctx)
 
-	last, _ := git.LatestHash()
+	last, _ := git.LatestHash(d.root)
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	for {
@@ -81,14 +84,27 @@ func (d *Daemon) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			hash, err := git.LatestHash()
-			if err != nil || hash == last {
-				continue
+			var groom bool
+			last, groom = d.newCommit(last)
+			if groom {
+				go d.run(ctx, "grooming", d.grooming)
 			}
-			last = hash
-			go d.run(ctx, "grooming", d.grooming)
 		}
 	}
+}
+
+// newCommit returns HEAD and whether it moved forward from last. Switching
+// branches or resetting moves HEAD too, but brings no new work to groom.
+func (d *Daemon) newCommit(last string) (string, bool) {
+	hash, err := git.LatestHash(d.root)
+	if err != nil || hash == last {
+		return last, false
+	}
+	if last == "" {
+		return hash, true
+	}
+	forward, err := git.IsAncestor(d.root, last, hash)
+	return hash, err == nil && forward
 }
 
 // run skips a workflow that's still going from an earlier trigger, so two

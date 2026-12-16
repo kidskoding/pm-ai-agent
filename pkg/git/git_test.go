@@ -9,33 +9,73 @@ import (
 	"time"
 )
 
-func TestReadLog(t *testing.T) {
-	commits, err := ReadLog(5)
-	if err != nil {
-		t.Fatalf("ReadLog: %v", err)
+// commitAt makes an empty commit in dir dated t and returns its hash.
+func commitAt(t *testing.T, dir, message string, when time.Time) string {
+	t.Helper()
+	git := func(args ...string) string {
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=Ada", "-c", "user.email=ada@example.com", "-c", "commit.gpgsign=false"}, args...)...)
+		date := when.Format(time.RFC3339)
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
 	}
-	if len(commits) == 0 {
-		t.Fatal("expected at least one commit")
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
+		git("init", "-q")
+	}
+	git("commit", "-q", "--allow-empty", "-m", message)
+	return git("rev-parse", "HEAD")
+}
+
+var day = time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+
+func TestReadLog(t *testing.T) {
+	dir := t.TempDir()
+	commitAt(t, dir, "first | with a pipe", day)
+	second := commitAt(t, dir, "second", day.Add(time.Hour))
+
+	commits, err := ReadLog(dir, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(commits) != 2 {
+		t.Fatalf("got %d commits", len(commits))
 	}
 	c := commits[0]
-	if c.Hash == "" {
-		t.Error("expected non-empty hash")
+	if c.Hash != second || c.Author != "Ada" || c.Message != "second" || !c.Time.Equal(day.Add(time.Hour)) || c.Date != c.Time.Format(time.DateOnly) {
+		t.Fatalf("newest commit: %+v", c)
 	}
-	if c.Author == "" {
-		t.Error("expected non-empty author")
-	}
-	if c.Message == "" {
-		t.Error("expected non-empty message")
+	if commits[1].Message != "first | with a pipe" {
+		t.Fatalf("message: %q", commits[1].Message)
 	}
 }
 
-func TestLatestHash(t *testing.T) {
-	hash, err := LatestHash()
-	if err != nil {
-		t.Fatalf("LatestHash: %v", err)
+func TestReadLogOutsideARepo(t *testing.T) {
+	_, err := ReadLog(t.TempDir(), 1)
+	if err == nil || !strings.Contains(err.Error(), "not a git repository") {
+		t.Fatalf("got %v", err)
 	}
-	if len(hash) != 40 {
-		t.Errorf("expected 40-char hash, got %d chars: %q", len(hash), hash)
+}
+
+func TestLatestHashAndIsAncestor(t *testing.T) {
+	dir := t.TempDir()
+	first := commitAt(t, dir, "first", day)
+	second := commitAt(t, dir, "second", day.Add(time.Hour))
+
+	head, err := LatestHash(dir)
+	if err != nil || head != second {
+		t.Fatalf("LatestHash = %q, %v", head, err)
+	}
+	if ok, err := IsAncestor(dir, first, second); err != nil || !ok {
+		t.Fatalf("first should be an ancestor of second: %v, %v", ok, err)
+	}
+	if ok, err := IsAncestor(dir, second, first); err != nil || ok {
+		t.Fatalf("second isn't an ancestor of first: %v, %v", ok, err)
+	}
+	if _, err := IsAncestor(dir, first, "nope"); err == nil {
+		t.Fatal("expected an error for an unknown commit")
 	}
 }
 
@@ -90,26 +130,16 @@ func TestScanTodos_IgnoresGitDir(t *testing.T) {
 }
 
 func TestSince(t *testing.T) {
-	all, err := ReadLog(1)
-	if err != nil || len(all) == 0 {
-		t.Fatalf("ReadLog: %v", err)
-	}
-	newest := all[0].Time
+	dir := t.TempDir()
+	commitAt(t, dir, "old", day)
+	recent := commitAt(t, dir, "recent", day.Add(48*time.Hour))
 
-	before, err := Since(newest.Add(-time.Second))
+	commits, err := Since(dir, day.Add(24*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(before) == 0 || before[0].Hash != all[0].Hash {
-		t.Fatalf("Since just before HEAD missed it: %+v", before)
-	}
-
-	after, err := Since(newest.Add(time.Hour))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(after) != 0 {
-		t.Fatalf("Since after HEAD returned %d commits", len(after))
+	if len(commits) != 1 || commits[0].Hash != recent {
+		t.Fatalf("Since = %+v", commits)
 	}
 }
 
@@ -166,5 +196,22 @@ func TestScanTodosMatchesMarkersOnly(t *testing.T) {
 	}
 	if len(items) != 1 || items[0].Line != 4 {
 		t.Fatalf("ScanTodos = %+v", items)
+	}
+}
+
+func TestScanTodosSkipsSymlinksOutOfRoot(t *testing.T) {
+	outside := filepath.Join(t.TempDir(), "secret.go")
+	write(t, outside, "// TODO: not this project's\n")
+	dir := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(dir, "leak.go")); err != nil {
+		t.Fatal(err)
+	}
+
+	items, err := ScanTodos(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 0 {
+		t.Fatalf("ScanTodos read through a symlink: %+v", items)
 	}
 }

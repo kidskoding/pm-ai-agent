@@ -54,3 +54,23 @@ func TestAddValidates(t *testing.T) {
 		t.Error("accepted an unknown priority")
 	}
 }
+
+func TestBacklogStaysInsideRoot(t *testing.T) {
+	outside := t.TempDir()
+	if _, err := Add(outside, models.Task{Title: "not ours", Priority: models.Low}); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	if err := os.Symlink(filepath.Join(outside, "backlog"), filepath.Join(root, "backlog")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(root); err == nil {
+		t.Error("Load followed a symlink out of the project")
+	}
+	if _, err := Add(root, models.Task{Title: "x", Priority: models.Low}); err == nil {
+		t.Error("Add wrote through a symlink out of the project")
+	}
+	if _, err := Delete(root, "not ours"); err == nil {
+		t.Error("Delete followed a symlink out of the project")
+	}
+}

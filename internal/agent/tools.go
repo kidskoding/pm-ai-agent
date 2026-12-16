@@ -159,7 +159,7 @@ func (t toolbox) dispatch(ctx context.Context, call *genai.FunctionCall) (string
 			args.N = 10
 		}
 		args.N = min(args.N, 50)
-		commits, err := git.ReadLog(args.N)
+		commits, err := git.ReadLog(t.root, args.N)
 		if err != nil {
 			return "", err
 		}

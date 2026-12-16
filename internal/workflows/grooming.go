@@ -27,7 +27,7 @@ func (w *GroomingWorkflow) Run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("scan todos: %w", err)
 	}
-	commits, err := git.ReadLog(10)
+	commits, err := git.ReadLog(w.Root, 10)
 	if err != nil {
 		return fmt.Errorf("read git log: %w", err)
 	}

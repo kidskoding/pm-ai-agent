@@ -3,6 +3,8 @@ package daemon
 import (
 	"context"
 	"errors"
+	"os/exec"
+	"strings"
 	"testing"
 	"time"
 
@@ -48,7 +50,7 @@ func nextEvent(t *testing.T, d *Daemon) models.WorkflowRun {
 }
 
 func TestRunReportsOutcome(t *testing.T) {
-	d := New(nil, nil, nil)
+	d := New(t.TempDir(), nil, nil, nil)
 	ctx := context.Background()
 
 	d.run(ctx, "standup", workflowFunc(func(context.Context) error { return nil }))
@@ -67,7 +69,7 @@ func TestRunReportsOutcome(t *testing.T) {
 }
 
 func TestRunSkipsOverlappingRuns(t *testing.T) {
-	d := New(nil, nil, nil)
+	d := New(t.TempDir(), nil, nil, nil)
 	ctx := context.Background()
 	release := make(chan struct{})
 	calls := 0
@@ -89,5 +91,43 @@ func TestRunSkipsOverlappingRuns(t *testing.T) {
 	<-done
 	if calls != 1 {
 		t.Fatalf("workflow ran %d times, want 1", calls)
+	}
+}
+
+func TestOnlyNewCommitsTriggerGrooming(t *testing.T) {
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		out, err := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=Ada", "-c", "user.email=ada@example.com", "-c", "commit.gpgsign=false"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	d := New(dir, nil, nil, nil)
+
+	git("init", "-q")
+	if _, groom := d.newCommit(""); groom {
+		t.Fatal("groomed a repository with no commits")
+	}
+	git("commit", "-q", "--allow-empty", "-m", "first")
+	first := git("rev-parse", "HEAD")
+	last, groom := d.newCommit("")
+	if !groom || last != first {
+		t.Fatal("the first commit didn't trigger grooming")
+	}
+	if _, groom := d.newCommit(last); groom {
+		t.Fatal("groomed without a new commit")
+	}
+
+	git("commit", "-q", "--allow-empty", "-m", "second")
+	last, groom = d.newCommit(last)
+	if !groom {
+		t.Fatal("a new commit didn't trigger grooming")
+	}
+
+	git("checkout", "-q", first)
+	last, groom = d.newCommit(last)
+	if groom || last != first {
+		t.Fatal("checking out an older commit triggered grooming")
 	}
 }

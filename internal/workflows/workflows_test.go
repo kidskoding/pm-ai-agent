@@ -3,6 +3,7 @@ package workflows
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -22,25 +23,32 @@ func (f *fakeRunner) Run(_ context.Context, prompt string) (string, error) {
 	return f.reply, nil
 }
 
-func headTime(t *testing.T) time.Time {
+var head = time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+
+// repo returns a git repository with one commit made at head.
+func repo(t *testing.T) string {
 	t.Helper()
-	commits, err := git.ReadLog(1)
-	if err != nil || len(commits) == 0 {
-		t.Fatalf("ReadLog: %v", err)
+	dir := t.TempDir()
+	date := head.Format(time.RFC3339)
+	for _, args := range [][]string{{"init", "-q"}, {"commit", "-q", "--allow-empty", "-m", "Add login"}} {
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=Ada", "-c", "user.email=ada@example.com", "-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
 	}
-	return commits[0].Time
+	return dir
 }
 
 func TestStandupWritesTheSummary(t *testing.T) {
-	head := headTime(t)
 	runner := &fakeRunner{reply: "## Standup"}
-	w := NewStandupWorkflow(runner, nil, t.TempDir())
+	w := NewStandupWorkflow(runner, nil, repo(t))
 	w.Now = func() time.Time { return head.Add(time.Minute) }
 
 	if err := w.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(runner.prompts) != 1 || !strings.Contains(runner.prompts[0], "## Standup, "+head.Add(time.Minute).Format(time.DateOnly)) {
+	if len(runner.prompts) != 1 || !strings.Contains(runner.prompts[0], "- Ada, Mon 09:00: Add login") || !strings.Contains(runner.prompts[0], "## Standup, 2026-12-14") {
 		t.Fatalf("prompts: %q", runner.prompts)
 	}
 	data, err := os.ReadFile(filepath.Join(w.Root, "docs", "standups", w.Now().Format(time.DateOnly)+".md"))
@@ -51,8 +59,8 @@ func TestStandupWritesTheSummary(t *testing.T) {
 
 func TestStandupSkipsQuietDays(t *testing.T) {
 	runner := &fakeRunner{}
-	w := NewStandupWorkflow(runner, nil, t.TempDir())
-	w.Now = func() time.Time { return headTime(t).Add(48 * time.Hour) }
+	w := NewStandupWorkflow(runner, nil, repo(t))
+	w.Now = func() time.Time { return head.Add(48 * time.Hour) }
 
 	if err := w.Run(context.Background()); err != nil {
 		t.Fatal(err)
@@ -67,8 +75,8 @@ func TestStandupSkipsQuietDays(t *testing.T) {
 
 func TestStakeholderWritesTheUpdate(t *testing.T) {
 	runner := &fakeRunner{reply: "## Update"}
-	w := NewStakeholderWorkflow(runner, nil, t.TempDir())
-	w.Now = func() time.Time { return time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC) }
+	w := NewStakeholderWorkflow(runner, nil, repo(t))
+	w.Now = func() time.Time { return head }
 
 	if err := w.Run(context.Background()); err != nil {
 		t.Fatal(err)
